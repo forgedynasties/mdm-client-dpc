@@ -135,6 +135,14 @@ class AgentConfig private constructor(private val ctx: Context) {
         get() = prefs.getString(KEY_KIOSK_URL_ALLOW, "[]")!!
         set(value) = prefs.edit().putString(KEY_KIOSK_URL_ALLOW, value.ifBlank { "[]" }).apply()
 
+    /**
+     * Block factory reset from Settings (0.19.14): on unless the server says
+     * `block_factory_reset: false`. Device Owner only; a wipe sent from the dashboard still works.
+     */
+    var blockFactoryReset: Boolean
+        get() = prefs.getBoolean(KEY_BLOCK_FACTORY_RESET, true)
+        set(value) = prefs.edit().putBoolean(KEY_BLOCK_FACTORY_RESET, value).apply()
+
     /** Server-controlled switch for location telemetry (off = never touch location APIs). */
     var locationEnabled: Boolean
         get() = prefs.getBoolean(KEY_LOCATION_ENABLED, false)
@@ -240,6 +248,7 @@ class AgentConfig private constructor(private val ctx: Context) {
             updatePolicyJson = cfg.optJSONObject("update_policy")?.toString().orEmpty()
         }
         if (cfg.has("location_enabled")) locationEnabled = cfg.optBoolean("location_enabled", false)
+        if (cfg.has("block_factory_reset")) blockFactoryReset = cfg.optBoolean("block_factory_reset", true)
         // The role's app, for the host_app report (0.19.5; server sends it on the HTTP check-in).
         if (cfg.has("host_app_pattern")) {
             aio.app.mdmclient.dpc.device.RoleApp.savePattern(ctx, cfg.optString("host_app_pattern", ""))
@@ -293,6 +302,7 @@ class AgentConfig private constructor(private val ctx: Context) {
         private const val KEY_KIOSK_URL = "kiosk_url"
         private const val KEY_KIOSK_URL_ALLOW = "kiosk_url_allow"
         private const val KEY_LOCATION_ENABLED = "location_enabled"
+        private const val KEY_BLOCK_FACTORY_RESET = "block_factory_reset"
         private const val KEY_NETWORK_CONFIG = "network_config"
         private const val KEY_PENDING_UPDATE = "pending_update"
         private const val KEY_APP_RESTRICTIONS = "app_restrictions"

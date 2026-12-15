@@ -88,6 +88,7 @@ class CommandExecutor(
     /** Apply a server `config` frame/payload (kiosk etc.). Shared by WS config messages. */
     fun applyConfig(cfg: JSONObject) {
         config.applyServerConfig(cfg)
+        deviceOwner.applyFactoryResetBlock(config.blockFactoryReset) // 0.19.14
         // The server's Lock switch (0.17.3): off means never lock, whatever else it says.
         StaffMode.applyLockAllowed(ctx, if (cfg.has("lock_allowed")) cfg.optBoolean("lock_allowed", true) else null)
         // Lost device switched off on the server: leave lost mode if still in it.
@@ -324,6 +325,9 @@ class CommandExecutor(
         }
         acker.ackCommand(id, "completed", output = "wiping")
         try {
+            // The factory reset block would refuse our own wipe on some Android versions:
+            // lift it first (the wipe clears every policy anyway).
+            deviceOwner.applyFactoryResetBlock(false)
             deviceOwner.dpm.wipeData(0)
         } catch (e: Exception) {
             acker.ackCommand(id, "failed", output = "wipe rejected: ${e.message}")

@@ -49,6 +49,10 @@ object SecurityPosture {
         selinuxEnforcing()?.let { extra.put("selinux_enforcing", it) }
         runCatching { extra.put("device_owner", deviceOwner.isDeviceOwner) }
         runCatching {
+            val um = ctx.getSystemService(Context.USER_SERVICE) as UserManager
+            extra.put("factory_reset_blocked", um.hasUserRestriction(UserManager.DISALLOW_FACTORY_RESET))
+        }
+        runCatching {
             extra.put("dev_options_enabled",
                 Settings.Global.getInt(ctx.contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1)
         }

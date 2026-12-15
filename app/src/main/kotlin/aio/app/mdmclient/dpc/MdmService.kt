@@ -108,6 +108,7 @@ class MdmService : LifecycleService(), WsClient.Listener, Acker {
         // still only reported while the fleet's location_enabled policy is on (or lost).
         deviceOwner.ensureLocationAccess()
         deviceOwner.ensureAutoTime()
+        deviceOwner.applyFactoryResetBlock(config.blockFactoryReset) // 0.19.14
         Grants.ensureAccessibility(this)
         serial = DeviceIdentity.serial(this)
         logcat = LogcatManager(this, serial)

@@ -85,4 +85,19 @@ class DeviceOwner(private val ctx: Context) {
             runCatching { if (!dpm.getAutoTimeEnabled(admin)) dpm.setAutoTimeEnabled(admin, true) }
         }
     }
+
+    /**
+     * Factory reset from Settings blocked or allowed (0.19.14): Android's DISALLOW_FACTORY_RESET,
+     * set by this Device Owner. It doesn't stop a wipe from recovery mode (hardware keys).
+     */
+    fun applyFactoryResetBlock(block: Boolean) {
+        if (!isDeviceOwner) return
+        val um = ctx.getSystemService(android.content.Context.USER_SERVICE) as android.os.UserManager
+        val now = um.hasUserRestriction(android.os.UserManager.DISALLOW_FACTORY_RESET)
+        if (block == now) return
+        runCatching {
+            if (block) dpm.addUserRestriction(admin, android.os.UserManager.DISALLOW_FACTORY_RESET)
+            else dpm.clearUserRestriction(admin, android.os.UserManager.DISALLOW_FACTORY_RESET)
+        }.onFailure { android.util.Log.w("DeviceOwner", "factory reset block: ${it.message}") }
+    }
 }
