@@ -8,7 +8,7 @@ import java.io.File
 /**
  * Enrollment baked into a vendor's system image (vendor kit, 0.16.0): the server URL and an
  * enrollment token in a small `key=value` file the vendor's build copies to one of
- * [PATHS]. A device that comes out of the factory with it enrolls by itself on first boot:
+ * [PATHS], or that a Sunmi CRP carries in its etc folder (0.19.17). A device that comes out of the factory with it enrolls by itself on first boot:
  * no adb, no QR, no typing.
  *
  * Read only while the agent has nothing of its own yet (no device key, no token, never
@@ -26,10 +26,25 @@ object FactoryConfig {
         "/product/etc/aio-mdm/aio-mdm.conf",
         "/odm/etc/aio-mdm/aio-mdm.conf",
         "/vendor/etc/aio-mdm/aio-mdm.conf",
+        // Sunmi's CRP (customer resource package, 16 Dec 2026): Sunmi preinstalls the agent
+        // without rebuilding its firmware, into /cache/customer/crp (also seen at
+        // /smconf/customer/crp), so the kit's file travels in the CRP's own etc folder.
+        "/cache/customer/crp/etc/aio-mdm/aio-mdm.conf",
+        "/smconf/customer/crp/etc/aio-mdm/aio-mdm.conf",
+        "/cache/customer/crp_common/etc/aio-mdm/aio-mdm.conf",
+        "/smconf/customer/crp_common/etc/aio-mdm/aio-mdm.conf",
     )
 
-    /** The file found in the image, or null. */
-    fun file(): File? = PATHS.asSequence().map(::File).firstOrNull { runCatching { it.canRead() }.getOrDefault(false) }
+    /** The file found in the image, or null. A file that is there but can't be read (a vendor
+     *  package whose SELinux label apps may not read) is logged, so the vendor can see why. */
+    fun file(): File? {
+        for (path in PATHS) {
+            val f = File(path)
+            if (runCatching { f.canRead() }.getOrDefault(false)) return f
+            if (runCatching { f.exists() }.getOrDefault(false)) Log.w(TAG, "$path is there but can't be read")
+        }
+        return null
+    }
 
     /** `key=value` lines; `#` starts a comment; blanks ignored. */
     fun read(): Map<String, String> {
