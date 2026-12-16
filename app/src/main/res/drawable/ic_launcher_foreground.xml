@@ -1,18 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The shield with the AIO dot (I1, picked 26 Oct 2026), white on the gradient background,
-     inside the adaptive icon's 72dp visible area. Also the themed (monochrome) layer. -->
+<!-- C (picked 16 Dec 2026, "coral shield on white, the dashboard logo"): the dashboard's shield
+     with the AIO dot in coral, inside the adaptive icon's 72dp visible area. Also the themed
+     (monochrome) layer, which Android tints. Was: white on the purple → coral gradient (I1). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
     <path
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="5"
+        android:strokeColor="#FFCF4529"
+        android:strokeWidth="5.5"
         android:strokeLineJoin="round"
         android:fillColor="#00000000"
-        android:pathData="M54,31.5 L73,38.5 V52 c0,12.5 -8,21 -19,25.5 C43,73 35,64.5 35,52 V38.5 Z" />
+        android:pathData="M54,29 L75,37 V52 c0,13.5 -8.6,22.6 -21,27.5 C41.6,74.6 33,65.5 33,52 V37 Z" />
     <path
-        android:fillColor="#FFFFFFFF"
+        android:fillColor="#FFCF4529"
         android:pathData="M54,46.5 a6.5,6.5 0 1 1 0,13 a6.5,6.5 0 1 1 0,-13 z" />
 </vector>
