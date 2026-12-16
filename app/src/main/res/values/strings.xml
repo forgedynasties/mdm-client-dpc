@@ -35,4 +35,9 @@
     <string name="lost_title">This device is lost</string>
     <string name="lost_default_message">It belongs to a restaurant. Please hand it to a member of staff.</string>
     <string name="lost_call">Call %1$s</string>
+    <string name="badge_qr_short">Scan to open on the dashboard</string>
+    <string name="tile_connection">Connection</string>
+    <string name="tile_battery">Battery</string>
+    <string name="tile_storage">Storage</string>
+    <string name="tile_lock">Lock</string>
 </resources>

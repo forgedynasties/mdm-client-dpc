@@ -153,7 +153,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ── Where it is ─────────────────────────────────────────────────────────────────
-    // A venue device shows its venue in a card; a Lab device says "Lab". There is no group to
+    // A placed device shows its restaurant; one not placed yet says so. There is no group to
     // pick on the device any more (0.16.1, 24 Nov 2026): a group is set from the dashboard.
 
     /** The device's role as the MDM names it ("POS terminal"), for the badge; "" until known. */
@@ -174,14 +174,16 @@ class MainActivity : AppCompatActivity() {
                 role = b.optString("role")
                 val venue = b.optString("venue")
                 when {
+                    // The wire's "lab" means the device may still pick a group: it is To place,
+                    // not at a restaurant yet (16 Dec 2026: "Lab" read as a lab restaurant).
                     b.optBoolean("lab") -> {
                         binding.groupCard.visibility = View.VISIBLE
-                        binding.groupSub.text = "Where it is"
-                        binding.groupName.text = "Lab"
+                        binding.groupSub.text = "Restaurant"
+                        binding.groupName.text = "Not placed yet"
                     }
                     venue.isNotBlank() -> {
                         binding.groupCard.visibility = View.VISIBLE
-                        binding.groupSub.text = "Venue"
+                        binding.groupSub.text = "Restaurant"
                         binding.groupName.text = venue
                     }
                     else -> binding.groupCard.visibility = View.GONE
@@ -215,10 +217,9 @@ class MainActivity : AppCompatActivity() {
         binding.badgeSerial.text = serial
         binding.deviceName.text = listOf(deviceName(), role).filter { it.isNotBlank() }.joinToString(" · ")
         renderQr(serial)
+        // C2 (16 Dec 2026): the header is a white card now, so the tag keeps its own colours.
         styleTag(binding.headerTag, if (isOwner) "● Managed" else "Not managed", if (isOwner) Tone.OK else Tone.WARN)
-        // On the badge's purple a tinted tag can't be read (0.14.0): white on a light veil.
-        binding.headerTag.setTextColor(if (isOwner) 0xFFFFFFFF.toInt() else 0xFFFFD27A.toInt())
-        binding.headerTag.background = GradientDrawable().apply { cornerRadius = dp(40).toFloat(); setColor(0x2EFFFFFF) }
+        binding.serverUrl.text = config.serverUrl.trim().trimEnd('/').ifBlank { "No MDM server yet" }
 
         val (tone, title, detail) = overallStatus(isOwner)
         (binding.statusDot.background as? GradientDrawable ?: GradientDrawable().apply {
@@ -234,9 +235,8 @@ class MainActivity : AppCompatActivity() {
         binding.buttonCheckin.visibility = if (config.isConfigured) View.VISIBLE else View.GONE
 
         renderSetup(isOwner)
-        renderRows(binding.rowsConnection, connectionRows())
-        renderRows(binding.rowsHealth, healthRows())
-        renderRows(binding.rowsLock, lockRows())
+        renderTiles()
+        renderRows(binding.rowsInfo, infoRows())
         renderRows(binding.rowsManagement, managementRows(isOwner))
         renderRows(binding.rowsDevice, deviceRows())
         renderRows(binding.rowsPolicies, policyRows())
@@ -340,24 +340,47 @@ class MainActivity : AppCompatActivity() {
         add(Row("App configurations", if (configs == 0) "None" else plural(configs, "app")))
     }
 
-    // S3's three short cards; the full lists stay under Details.
-    private fun connectionRows(): List<Row> = buildList {
+    // C2's four tiles (Connection, Battery, Storage, Lock) and the short info card; the full
+    // lists stay under Details.
+    private fun renderTiles() {
+        val s = AgentStatus
+        val conn = when {
+            !config.isConfigured -> "Not enrolled" to "no MDM server yet"
+            s.wsConnected -> "Live" to (if (s.lastOkAtMs > 0) "checked in ${ago(s.lastOkAtMs)}" else "connected")
+            else -> "HTTP only" to (if (s.lastOkAtMs > 0) "checked in ${ago(s.lastOkAtMs)}" else "not yet")
+        }
+        val batt = batteryTile()
+        val store = runCatching {
+            val st = StatFs(Environment.getDataDirectory().path)
+            "${gb(st.availableBytes)} free" to "of ${gb(st.totalBytes)}"
+        }.getOrDefault("Unknown" to "")
+        val lock = if (!config.kioskEnabled) "Unlocked" to "not locked by the MDM" else "Locked" to kiosk()
+        val key = listOf(conn, batt, store, lock)
+        if (rendered[R.id.tiles] == key) return
+        rendered[R.id.tiles] = key
+        binding.tileConnValue.text = conn.first; binding.tileConnSub.text = conn.second
+        binding.tileBattValue.text = batt.first; binding.tileBattSub.text = batt.second
+        binding.tileStoreValue.text = store.first; binding.tileStoreSub.text = store.second
+        binding.tileLockValue.text = lock.first; binding.tileLockSub.text = lock.second
+    }
+
+    /** The battery tile: "68 %" · "charging", or "Mains" on a box with no battery. */
+    private fun batteryTile(): Pair<String, String> {
+        val i = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return "—" to ""
+        if (!i.getBooleanExtra(BatteryManager.EXTRA_PRESENT, false)) return "Mains" to "no battery"
+        val level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+        if (level < 0 || scale <= 0) return "—" to ""
+        val status = i.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+        val charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+        return "${level * 100 / scale} %" to if (charging) "charging" else "on battery"
+    }
+
+    private fun infoRows(): List<Row> = buildList {
         add(Row("Network", network()))
-        add(Row("Server", serverHost()))
-        if (config.isConfigured) add(Row("Link", if (AgentStatus.wsConnected) "Live" else "HTTP only",
-            if (AgentStatus.wsConnected) Tone.OK else Tone.WARN))
-    }
-
-    private fun healthRows(): List<Row> = buildList {
-        add(Row("Storage", storage()))
-        battery()?.let { add(Row("Battery", it)) }
-        add(Row("Up for", duration(SystemClock.elapsedRealtime())))
-    }
-
-    private fun lockRows(): List<Row> = buildList {
-        add(if (!config.kioskEnabled) Row("Lock", "Off", Tone.NEUTRAL) else Row("Lock", kiosk(), Tone.INFO))
-        add(Row("System updates", updatePolicy()))
-        add(Row("Agent", BuildConfig.VERSION_NAME))
+        add(Row("Client", "Standard ${BuildConfig.VERSION_NAME}"))
+        add(Row("Android", Build.VERSION.RELEASE))
+        if (config.isConfigured) add(Row("Checks in every", duration(config.checkinIntervalSeconds * 1000L)))
     }
 
     /** The badge's QR: this device's page on the dashboard (signing in is needed to see it). */
@@ -373,7 +396,7 @@ class MainActivity : AppCompatActivity() {
             val bmp = android.graphics.Bitmap.createBitmap(m.width, m.height, android.graphics.Bitmap.Config.ARGB_8888)
             for (y in 0 until m.height) for (x in 0 until m.width) bmp.setPixel(x, y, if (m[x, y]) 0xFF1D1B20.toInt() else 0xFFFFFFFF.toInt())
             binding.qrImage.setImageDrawable(android.graphics.drawable.BitmapDrawable(resources, bmp).apply { isFilterBitmap = false })
-            binding.qrHost.text = Uri.parse(base).host.orEmpty()
+            // C2: the server's address has its own line in the header; the QR keeps its label.
             binding.qrRow.visibility = View.VISIBLE
         }.onFailure { binding.qrRow.visibility = View.GONE }
     }
@@ -461,11 +484,11 @@ class MainActivity : AppCompatActivity() {
     /** Two columns side by side on a wide screen (a TV, a tablet in landscape), stacked on a phone. */
     private fun layoutColumns() {
         if (resources.configuration.screenWidthDp < 720) return
-        // S3: the badge beside the state and the short cards.
-        binding.top.orientation = LinearLayout.HORIZONTAL
-        binding.badge.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        binding.right.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            .apply { marginStart = dp(16) }
+        // C2: the tiles beside the info card under the header.
+        binding.right.orientation = LinearLayout.HORIZONTAL
+        binding.tiles.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f)
+        binding.infoCard.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+            .apply { marginStart = dp(12) }
         binding.columns.orientation = LinearLayout.HORIZONTAL
         binding.col1.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             .apply { marginEnd = dp(16) }

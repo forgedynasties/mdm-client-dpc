@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Status screen, in the dashboard's design language: a header, a hero card with the one
-     status that matters, then cards of what the agent actually knows. Rows are filled in
-     from MainActivity. Nothing here takes text input: enrollment arrives by QR or adb. -->
+<!-- Status screen, C2 "dashboard bento" (picked 16 Dec 2026): a header card like the dashboard's
+     device page (name, serial, restaurant, state, the MDM server, a QR to its page), four tiles
+     (Connection, Battery, Storage, Lock), a short info card, the buttons; the full lists under
+     Details. Rows and tiles are filled in from MainActivity. Nothing here takes text input. -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/scroll"
     android:layout_width="match_parent"
@@ -14,179 +15,30 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:paddingHorizontal="20dp"
-        android:paddingVertical="20dp">
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="16dp">
 
-        <!-- S3 (picked 3 Nov 2026): the device's ID badge (serial, what it is, a QR to its
-             dashboard page, where it belongs) beside the state and three short cards; the full
-             lists sit under Details. Side by side on a wide screen, stacked on a phone. -->
         <LinearLayout
             android:id="@+id/top"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical">
 
+            <!-- The header: who and where this device is, and the server it reports to -->
             <LinearLayout
                 android:id="@+id/badge"
+                style="@style/Ui.Card"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="@drawable/bg_badge"
-                android:orientation="vertical"
-                android:padding="22dp">
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:padding="18dp">
 
                 <LinearLayout
-                    android:layout_width="match_parent"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <ImageView
-                        android:layout_width="32dp"
-                        android:layout_height="32dp"
-                        android:importantForAccessibility="no"
-                        android:src="@drawable/ic_brand" />
-
-                    <TextView
-                        style="@style/Ui.Text"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="10dp"
-                        android:layout_weight="1"
-                        android:text="@string/badge_brand"
-                        android:textColor="#E6FFFFFF"
-                        android:textFontWeight="600"
-                        android:textSize="13sp" />
-
-                    <TextView
-                        android:id="@+id/headerTag"
-                        style="@style/Ui.Text"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content" />
-                </LinearLayout>
-
-                <TextView
-                    style="@style/Ui.Text.Kicker"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="18dp"
-                    android:text="@string/badge_serial"
-                    android:textColor="#B3FFFFFF" />
-
-                <TextView
-                    android:id="@+id/badgeSerial"
-                    style="@style/Ui.Text"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:fontFamily="monospace"
-                    android:textColor="#FFFFFF"
-                    android:textIsSelectable="true"
-                    android:textSize="28sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/deviceName"
-                    style="@style/Ui.Text"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:textColor="#E6FFFFFF"
-                    android:textSize="14sp" />
-
-                <LinearLayout
-                    android:id="@+id/qrRow"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="18dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:visibility="gone">
-
-                    <ImageView
-                        android:id="@+id/qrImage"
-                        android:layout_width="128dp"
-                        android:layout_height="128dp"
-                        android:background="@drawable/bg_qr"
-                        android:contentDescription="@string/badge_qr"
-                        android:padding="8dp" />
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="16dp"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            style="@style/Ui.Text"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/badge_qr"
-                            android:textColor="#FFFFFF"
-                            android:textSize="13.5sp" />
-
-                        <TextView
-                            android:id="@+id/qrHost"
-                            style="@style/Ui.Text"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
-                            android:textColor="#B3FFFFFF"
-                            android:textSize="12sp" />
-                    </LinearLayout>
-                </LinearLayout>
-
-                <!-- Where it is: its venue, or Lab -->
-                <LinearLayout
-                    android:id="@+id/groupCard"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="18dp"
-                    android:background="@drawable/bg_badge_row"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingHorizontal="14dp"
-                    android:paddingVertical="10dp"
-                    android:visibility="gone">
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:id="@+id/groupSub"
-                            style="@style/Ui.Text.Kicker"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:textColor="#B3FFFFFF" />
-
-                        <TextView
-                            android:id="@+id/groupName"
-                            style="@style/Ui.Text.H2"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="3dp"
-                            android:textColor="#FFFFFF"
-                            android:textSize="16sp" />
-                    </LinearLayout>
-
-                </LinearLayout>
-            </LinearLayout>
-
-            <LinearLayout
-                android:id="@+id/right"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                android:orientation="vertical">
-
-                <!-- The state, and Check in now -->
-                <LinearLayout
-                    style="@style/Ui.Card"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content">
+                    android:layout_weight="1"
+                    android:orientation="vertical">
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -194,18 +46,94 @@
                         android:gravity="center_vertical"
                         android:orientation="horizontal">
 
+                        <ImageView
+                            android:layout_width="22dp"
+                            android:layout_height="22dp"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/ic_brand" />
+
+                        <TextView
+                            style="@style/Ui.Text.Kicker"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:layout_weight="1"
+                            android:text="@string/badge_brand" />
+
+                        <TextView
+                            android:id="@+id/headerTag"
+                            style="@style/Ui.Text"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/deviceName"
+                        style="@style/Ui.Text.Title"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:textSize="20sp" />
+
+                    <TextView
+                        android:id="@+id/badgeSerial"
+                        style="@style/Ui.Text"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:fontFamily="monospace"
+                        android:textColor="@color/ui_text2"
+                        android:textIsSelectable="true"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <!-- Where it is: its restaurant, or Not placed yet -->
+                    <LinearLayout
+                        android:id="@+id/groupCard"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:visibility="gone">
+
+                        <TextView
+                            android:id="@+id/groupSub"
+                            style="@style/Ui.Text.Meta"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content" />
+
+                        <TextView
+                            android:id="@+id/groupName"
+                            style="@style/Ui.Text"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:textFontWeight="600"
+                            android:textSize="14sp" />
+                    </LinearLayout>
+
+                    <!-- The state -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
                         <View
                             android:id="@+id/statusDot"
-                            android:layout_width="12dp"
-                            android:layout_height="12dp" />
+                            android:layout_width="10dp"
+                            android:layout_height="10dp" />
 
                         <TextView
                             android:id="@+id/statusTitle"
-                            style="@style/Ui.Text.H2"
+                            style="@style/Ui.Text"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginStart="10dp"
-                            android:textSize="17sp" />
+                            android:layout_marginStart="8dp"
+                            android:textFontWeight="600"
+                            android:textSize="14sp" />
                     </LinearLayout>
 
                     <TextView
@@ -213,33 +141,53 @@
                         style="@style/Ui.Text.Meta"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="22dp"
-                        android:layout_marginTop="4dp" />
+                        android:layout_marginStart="18dp"
+                        android:layout_marginTop="2dp" />
 
-                    <LinearLayout
+                    <!-- The MDM it reports to (user, 16 Dec 2026: "show the mdm url on main page") -->
+                    <TextView
+                        android:id="@+id/serverUrl"
+                        style="@style/Ui.Text"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="16dp"
-                        android:orientation="horizontal">
-
-                        <TextView
-                            android:id="@+id/buttonCheckin"
-                            style="@style/Ui.Button.Primary"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:nextFocusRight="@+id/buttonSettings"
-                            android:text="@string/action_checkin" />
-
-                        <TextView
-                            android:id="@+id/buttonSettings"
-                            style="@style/Ui.Button.Secondary"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="10dp"
-                            android:nextFocusLeft="@id/buttonCheckin"
-                            android:text="@string/action_settings" />
-                    </LinearLayout>
+                        android:layout_marginTop="10dp"
+                        android:background="@drawable/bg_console"
+                        android:fontFamily="monospace"
+                        android:paddingHorizontal="10dp"
+                        android:paddingVertical="5dp"
+                        android:textColor="@color/ui_text"
+                        android:textIsSelectable="true"
+                        android:textSize="13sp" />
                 </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/qrRow"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="14dp"
+                    android:gravity="center_horizontal"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <ImageView
+                        android:id="@+id/qrImage"
+                        android:layout_width="96dp"
+                        android:layout_height="96dp"
+                        android:background="@drawable/bg_qr"
+                        android:contentDescription="@string/badge_qr"
+                        android:padding="6dp" />
+
+                    <TextView
+                        android:id="@+id/qrHost"
+                        style="@style/Ui.Text.Meta"
+                        android:layout_width="96dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:gravity="center"
+                        android:text="@string/badge_qr_short"
+                        android:textSize="10.5sp" />
+                </LinearLayout>
+            </LinearLayout>
 
             <!-- What is still needed, when something is: device owner, or enrollment -->
             <LinearLayout
@@ -247,7 +195,7 @@
                 style="@style/Ui.Card"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
+                android:layout_marginTop="12dp"
                 android:visibility="gone">
 
                 <TextView
@@ -278,78 +226,110 @@
                     android:textSize="12.5sp" />
             </LinearLayout>
 
+            <!-- Four tiles and the short info card: stacked on a phone, side by side when wide -->
+            <LinearLayout
+                android:id="@+id/right"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:orientation="vertical">
+
                 <LinearLayout
-                    style="@style/Ui.Card"
+                    android:id="@+id/tiles"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp">
-
-                    <TextView
-                        style="@style/Ui.Text.Kicker"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/card_connection" />
+                    android:orientation="vertical">
 
                     <LinearLayout
-                        android:id="@+id/rowsConnection"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:orientation="vertical" />
+                        android:orientation="horizontal">
+
+                        <LinearLayout style="@style/Ui.Tile" android:layout_marginEnd="6dp">
+                            <TextView style="@style/Ui.Text.Meta" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/tile_connection" />
+                            <TextView android:id="@+id/tileConnValue" style="@style/Ui.Tile.Value" />
+                            <TextView android:id="@+id/tileConnSub" style="@style/Ui.Tile.Sub" />
+                        </LinearLayout>
+
+                        <LinearLayout style="@style/Ui.Tile" android:layout_marginStart="6dp">
+                            <TextView style="@style/Ui.Text.Meta" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/tile_battery" />
+                            <TextView android:id="@+id/tileBattValue" style="@style/Ui.Tile.Value" />
+                            <TextView android:id="@+id/tileBattSub" style="@style/Ui.Tile.Sub" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:orientation="horizontal">
+
+                        <LinearLayout style="@style/Ui.Tile" android:layout_marginEnd="6dp">
+                            <TextView style="@style/Ui.Text.Meta" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/tile_storage" />
+                            <TextView android:id="@+id/tileStoreValue" style="@style/Ui.Tile.Value" />
+                            <TextView android:id="@+id/tileStoreSub" style="@style/Ui.Tile.Sub" />
+                        </LinearLayout>
+
+                        <LinearLayout style="@style/Ui.Tile" android:layout_marginStart="6dp">
+                            <TextView style="@style/Ui.Text.Meta" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/tile_lock" />
+                            <TextView android:id="@+id/tileLockValue" style="@style/Ui.Tile.Value" />
+                            <TextView android:id="@+id/tileLockSub" style="@style/Ui.Tile.Sub" />
+                        </LinearLayout>
+                    </LinearLayout>
                 </LinearLayout>
 
                 <LinearLayout
+                    android:id="@+id/infoCard"
                     style="@style/Ui.Card"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp">
-
-                    <TextView
-                        style="@style/Ui.Text.Kicker"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/card_health" />
+                    android:layout_marginTop="12dp"
+                    android:paddingVertical="8dp">
 
                     <LinearLayout
-                        android:id="@+id/rowsHealth"
+                        android:id="@+id/rowsInfo"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
                         android:orientation="vertical" />
                 </LinearLayout>
+            </LinearLayout>
 
-                <LinearLayout
-                    style="@style/Ui.Card"
-                    android:layout_width="match_parent"
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/buttonCheckin"
+                    style="@style/Ui.Button.Primary"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp">
-
-                    <TextView
-                        style="@style/Ui.Text.Kicker"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/card_lock" />
-
-                    <LinearLayout
-                        android:id="@+id/rowsLock"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:orientation="vertical" />
-                </LinearLayout>
+                    android:nextFocusRight="@+id/buttonDetails"
+                    android:text="@string/action_checkin" />
 
                 <TextView
                     android:id="@+id/buttonDetails"
                     style="@style/Ui.Button.Secondary"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_gravity="end"
-                    android:layout_marginTop="12dp"
+                    android:layout_marginStart="10dp"
+                    android:nextFocusLeft="@id/buttonCheckin"
+                    android:nextFocusRight="@+id/buttonSettings"
                     android:text="@string/action_details" />
+
+                <TextView
+                    android:id="@+id/buttonSettings"
+                    style="@style/Ui.Button.Secondary"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:nextFocusLeft="@id/buttonDetails"
+                    android:text="@string/action_settings" />
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Two columns on a wide screen (TV, tablet), one on a phone: set in MainActivity -->
+        <!-- Details: two columns on a wide screen (TV, tablet), one on a phone: set in MainActivity -->
         <LinearLayout
             android:id="@+id/columns"
             android:layout_width="match_parent"
