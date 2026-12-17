@@ -42,6 +42,13 @@ object RoleApp {
     private const val KEY_PATTERN = "pattern"
     private const val REFRESH_MS = 60_000L
     private const val HISTORY_MS = 3L * 24 * 60 * 60 * 1000 // first read: three days back
+    // Queries end this far ahead (0.19.21, 17 Dec 2026, ADRB0AAMY00058): a box that boots on a stale
+    // clock and then jumps forward gets Android's current usage bucket moved into the future by the
+    // jump, and a query ending "now" never reaches it (UserUsageStatsService.queryStats adds the
+    // in-memory bucket only when endTime > its beginTime). Years, since the jump is however long
+    // the box sat unplugged. Anything stamped later than now is ignored.
+    private const val QUERY_AHEAD_MS = 5L * 365 * 24 * 60 * 60 * 1000
+    private const val FUTURE_SLACK_MS = 60_000L
     private const val MAX_VARIANTS = 8
     private const val SCREEN_OFF_SLACK_MS = 3_000L
 
@@ -177,12 +184,14 @@ object RoleApp {
     private fun lastUsedByPackage(ctx: Context, pkgs: List<String>): Map<String, Long> = runCatching {
         val usm = ctx.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return emptyMap()
         val end = System.currentTimeMillis()
-        val all = usm.queryAndAggregateUsageStats(end - HISTORY_MS, end) ?: return emptyMap()
+        val all = usm.queryAndAggregateUsageStats(end - HISTORY_MS, end + QUERY_AHEAD_MS) ?: return emptyMap()
         val out = HashMap<String, Long>()
         for (p in pkgs) {
             val u = all[p] ?: continue
-            var t = u.lastTimeUsed
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) t = maxOf(t, u.lastTimeVisible)
+            // a time later than now is the shifted bucket's start, not a use
+            val ok = { x: Long -> if (x in 1..(end + FUTURE_SLACK_MS)) x else 0L }
+            var t = ok(u.lastTimeUsed)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) t = maxOf(t, ok(u.lastTimeVisible))
             if (t > 0) out[p] = t
         }
         out
@@ -193,16 +202,26 @@ object RoleApp {
         val usm = ctx.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return
         val end = System.currentTimeMillis()
         val start = if (readUntil == 0L || readUntil > end) end - HISTORY_MS else readUntil
-        val events = usm.queryEvents(start, end) ?: return
-        val e = UsageEvents.Event()
+        val events = usm.queryEvents(start, end + QUERY_AHEAD_MS) ?: return
+        // Read them all, then fold them in time order: with the end years ahead, Android hands the
+        // events back bucket by bucket, and after a clock jump a moved bucket's events can come after
+        // newer ones (0.19.21).
+        class Ev(val type: Int, val pkg: String?, val cls: String?, val ts: Long)
+        val list = ArrayList<Ev>()
+        val raw = UsageEvents.Event()
         while (events.hasNextEvent()) {
-            events.getNextEvent(e)
-            when (e.eventType) {
+            events.getNextEvent(raw)
+            if (raw.timeStamp > end + FUTURE_SLACK_MS) continue // the shifted bucket's, not a real event
+            list.add(Ev(raw.eventType, raw.packageName, raw.className, raw.timeStamp))
+        }
+        list.sortBy { it.ts }
+        for (e in list) {
+            when (e.type) {
                 SCREEN_NON_INTERACTIVE -> {
                     screenOff = true
                     for (st in states.values) {
                         st.frontAtScreenOff = st.resumed.isNotEmpty() ||
-                            (st.leftFrontAt > 0 && e.timeStamp - st.leftFrontAt <= SCREEN_OFF_SLACK_MS)
+                            (st.leftFrontAt > 0 && e.ts - st.leftFrontAt <= SCREEN_OFF_SLACK_MS)
                     }
                 }
                 SCREEN_INTERACTIVE -> {
@@ -217,13 +236,13 @@ object RoleApp {
                     screenOff = false
                 }
                 ACTIVITY_RESUMED, ACTIVITY_PAUSED, ACTIVITY_STOPPED, FOREGROUND_SERVICE_START, FOREGROUND_SERVICE_STOP -> {
-                    val pkg = e.packageName ?: continue
+                    val pkg = e.pkg ?: continue
                     val st = states.getOrPut(pkg) { PkgState() }
-                    st.lastEventAt = e.timeStamp
-                    val cls = e.className ?: ""
-                    when (e.eventType) {
+                    st.lastEventAt = e.ts
+                    val cls = e.cls ?: ""
+                    when (e.type) {
                         ACTIVITY_RESUMED -> st.resumed.add(cls)
-                        ACTIVITY_PAUSED, ACTIVITY_STOPPED -> if (st.resumed.remove(cls) && st.resumed.isEmpty()) st.leftFrontAt = e.timeStamp
+                        ACTIVITY_PAUSED, ACTIVITY_STOPPED -> if (st.resumed.remove(cls) && st.resumed.isEmpty()) st.leftFrontAt = e.ts
                         FOREGROUND_SERVICE_START -> st.fgServices++
                         FOREGROUND_SERVICE_STOP -> st.fgServices = (st.fgServices - 1).coerceAtLeast(0)
                     }
