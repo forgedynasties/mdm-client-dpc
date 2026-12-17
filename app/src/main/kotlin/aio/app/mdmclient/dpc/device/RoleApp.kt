@@ -41,7 +41,15 @@ object RoleApp {
     private const val PREFS = "mdm_role_app"
     private const val KEY_PATTERN = "pattern"
     private const val REFRESH_MS = 60_000L
-    private const val HISTORY_MS = 3L * 24 * 60 * 60 * 1000 // first read: three days back
+    // First read: ten days back, about what Android keeps (0.19.23; was three, which left an app on
+    // screen for longer with no event to show for it: 76 prod devices said no_events, 17 Dec 2026).
+    private const val HISTORY_MS_DEFAULT = 10L * 24 * 60 * 60 * 1000
+    private var HISTORY_MS = HISTORY_MS_DEFAULT
+    private const val KEY_STATE = "state" // the folded usage state, kept across client restarts (0.19.23)
+    // Android's day-rollover markers (hidden constants): an activity in front when the day's stats
+    // rolled over gets END_OF_DAY in the old bucket and CONTINUE_PREVIOUS_DAY in the new one.
+    private const val END_OF_DAY = 3
+    private const val CONTINUE_PREVIOUS_DAY = 4
     // Queries end this far ahead (0.19.21, 17 Dec 2026, ADRB0AAMY00058): a box that boots on a stale
     // clock and then jumps forward gets Android's current usage bucket moved into the future by the
     // jump, and a query ending "now" never reaches it (UserUsageStatsService.queryStats adds the
@@ -125,13 +133,82 @@ object RoleApp {
         p.isNotEmpty() && if (p.endsWith("*")) pkg.startsWith(p.dropLast(1)) else pkg == p
     }
 
+    private var loaded = false
+
+    /** The boot this state belongs to: a reboot ends every activity. */
+    private fun bootId(): String = runCatching { java.io.File("/proc/sys/kernel/random/boot_id").readText().trim() }.getOrDefault("")
+
+    /** Restores the folded state saved by [saveState] (once per process). */
+    private fun loadState(ctx: Context) {
+        if (loaded) return
+        loaded = true
+        var dropKept = false
+        if (aio.app.mdmclient.dpc.BuildConfig.DEBUG) {
+            // debug builds only, to test the kept state: empty files the shell can make in the app's
+            // own external dir (Android/data/<pkg>/files): debug_history_<seconds> (a shorter first
+            // read) and debug_drop_state (start as if nothing was kept).
+            val dir = ctx.getExternalFilesDir(null)
+            // the value is in the name (debug_history_60 = 60 s): a file the shell wrote can't be read
+            dir?.list()?.firstOrNull { it.startsWith("debug_history_") }?.removePrefix("debug_history_")?.toLongOrNull()
+                ?.takeIf { it > 0 }?.let { HISTORY_MS = it * 1000 }
+            dropKept = java.io.File(dir, "debug_drop_state").exists()
+            Log.i(TAG, "debug: history ${HISTORY_MS / 1000} s, drop kept state $dropKept (dir $dir)")
+        }
+        val raw = if (dropKept) "" else prefs(ctx).getString(KEY_STATE, "") ?: ""
+        if (raw.isEmpty()) return
+        runCatching {
+            val o = JSONObject(raw)
+            val sameBoot = o.optString("boot") == bootId() && bootId().isNotEmpty()
+            val now = System.currentTimeMillis()
+            val until = o.optLong("until")
+            if (until <= 0 || until > now + FUTURE_SLACK_MS) return
+            readUntil = until
+            lastAnyEventAt = o.optLong("any")
+            screenOff = sameBoot && o.optBoolean("off")
+            val ss = o.optJSONObject("s") ?: JSONObject()
+            for (pkg in ss.keys()) {
+                val j = ss.getJSONObject(pkg)
+                val st = PkgState()
+                st.lastEventAt = j.optLong("at")
+                st.leftFrontAt = j.optLong("left")
+                if (sameBoot) { // what is open now does not outlive a reboot
+                    val r = j.optJSONArray("r")
+                    if (r != null) for (i in 0 until r.length()) st.resumed.add(r.getString(i))
+                    st.fgServices = j.optInt("fg")
+                    st.frontAtScreenOff = j.optBoolean("fso")
+                }
+                states[pkg] = st
+            }
+            if (aio.app.mdmclient.dpc.BuildConfig.DEBUG) Log.i(TAG, "debug: kept state restored, ${states.size} apps, same boot $sameBoot")
+        }.onFailure { Log.w(TAG, "kept state: ${it.message}") }
+    }
+
+    /** Keeps the folded state, so a client restart or update reads on from it (0.19.23). */
+    private fun saveState(ctx: Context, pattern: String) {
+        runCatching {
+            val ss = JSONObject()
+            for ((pkg, st) in states) {
+                if (st.resumed.isEmpty() && st.fgServices == 0 && !st.frontAtScreenOff && !matches(pattern, pkg)) continue
+                ss.put(pkg, JSONObject().put("at", st.lastEventAt).put("left", st.leftFrontAt)
+                    .put("r", JSONArray(st.resumed.toList())).put("fg", st.fgServices).put("fso", st.frontAtScreenOff))
+            }
+            val o = JSONObject().put("boot", bootId()).put("until", readUntil).put("any", lastAnyEventAt)
+                .put("off", screenOff).put("s", ss)
+            prefs(ctx).edit().putString(KEY_STATE, o.toString()).apply()
+        }.onFailure { Log.w(TAG, "keep state: ${it.message}") }
+    }
+
     private fun collect(ctx: Context, pattern: String): JSONObject? {
         val pkgs = ctx.packageManager.getInstalledPackages(0)
             .filter { matches(pattern, it.packageName) }
             .take(MAX_VARIANTS)
         if (pkgs.isEmpty()) return null
         val usage = usageAccess(ctx)
-        if (usage) readEvents(ctx)
+        if (usage) {
+            loadState(ctx)
+            readEvents(ctx)
+            saveState(ctx, pattern)
+        }
         // Android's per-app totals (0.19.20, 17 Dec 2026): on some boxes (HK1 menu boards) the usage
         // event log stops at boot while the totals keep counting, so "running" can't be read from
         // events. The last time each app was in front still can: the server compares it with a
@@ -253,13 +330,14 @@ object RoleApp {
                     }
                     screenOff = false
                 }
-                ACTIVITY_RESUMED, ACTIVITY_PAUSED, ACTIVITY_STOPPED, FOREGROUND_SERVICE_START, FOREGROUND_SERVICE_STOP -> {
+                ACTIVITY_RESUMED, ACTIVITY_PAUSED, ACTIVITY_STOPPED, FOREGROUND_SERVICE_START, FOREGROUND_SERVICE_STOP, CONTINUE_PREVIOUS_DAY -> {
                     val pkg = e.pkg ?: continue
                     val st = states.getOrPut(pkg) { PkgState() }
                     st.lastEventAt = e.ts
                     val cls = e.cls ?: ""
                     when (e.type) {
-                        ACTIVITY_RESUMED -> st.resumed.add(cls)
+                        // still in front at the day's rollover: as good as resumed (0.19.23)
+                        ACTIVITY_RESUMED, CONTINUE_PREVIOUS_DAY -> st.resumed.add(cls)
                         ACTIVITY_PAUSED, ACTIVITY_STOPPED -> if (st.resumed.remove(cls) && st.resumed.isEmpty()) st.leftFrontAt = e.ts
                         FOREGROUND_SERVICE_START -> st.fgServices++
                         FOREGROUND_SERVICE_STOP -> st.fgServices = (st.fgServices - 1).coerceAtLeast(0)
