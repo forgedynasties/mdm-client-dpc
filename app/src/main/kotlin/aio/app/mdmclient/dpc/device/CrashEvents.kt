@@ -28,7 +28,29 @@ object CrashEvents {
         "system_server_crash", "system_server_anr", "system_server_native_crash",
         "SYSTEM_TOMBSTONE",
     )
+    // Since 0.19.19 the client reads from the newest crash the server confirmed it has (a stored
+    // marker) instead of a fixed last hour: a crash reported while offline, or dropped from one
+    // report, still arrives. At most a day back. The server ignores a crash it already has.
     private const val LOOKBACK_MS = 60 * 60 * 1000L
+    private const val MAX_LOOKBACK_MS = 24 * 60 * 60 * 1000L
+    private const val PREFS = "mdm_crash"
+    private const val KEY_SENT_UNTIL = "sent_until_ms"
+    /** Why the crash log could not be read last time ("" when it could), for the check-in. */
+    @Volatile var lastReadError = ""
+        private set
+
+    private fun prefs(ctx: Context) =
+        ctx.createDeviceProtectedStorageContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /** The check-in carrying crashes up to [untilMs] was accepted: later reads start there. */
+    fun markSent(ctx: Context, untilMs: Long) {
+        if (untilMs <= 0) return
+        val sp = prefs(ctx)
+        if (untilMs > sp.getLong(KEY_SENT_UNTIL, 0L)) sp.edit().putLong(KEY_SENT_UNTIL, untilMs).apply()
+    }
+
+    /** The DropBox tags this reports, for the "entry added" listener. */
+    fun isCrashTag(tag: String?): Boolean = tag != null && tag in CRASH_TAGS
     // Same bounds as the firmware client: the server rejects an oversized `extra`.
     private const val MAX_TRACE_BYTES = 48 * 1024
     private const val MAX_TOTAL_TRACE_BYTES = 128 * 1024
@@ -38,11 +60,15 @@ object CrashEvents {
         ctx.checkSelfPermission(android.Manifest.permission.READ_LOGS) == PackageManager.PERMISSION_GRANTED
 
     fun recent(ctx: Context): JSONArray? {
-        if (!available(ctx)) return null
+        if (!available(ctx)) { lastReadError = "READ_LOGS not granted"; return null }
         val arr = JSONArray()
         try {
             val dbm = ctx.getSystemService(Context.DROPBOX_SERVICE) as? DropBoxManager ?: return null
-            val since = System.currentTimeMillis() - LOOKBACK_MS
+            val now = System.currentTimeMillis()
+            val sent = prefs(ctx).getLong(KEY_SENT_UNTIL, 0L)
+            // From just after the last confirmed crash, but never less than the last hour (a
+            // crash the server lost is sent again) and never more than a day.
+            val since = maxOf(now - MAX_LOOKBACK_MS, minOf(now - LOOKBACK_MS, if (sent > 0) sent + 1 else now - LOOKBACK_MS))
             var budget = MAX_TOTAL_TRACE_BYTES
             for (tag in CRASH_TAGS) {
                 if (arr.length() >= MAX_ENTRIES) break
@@ -68,8 +94,10 @@ object CrashEvents {
         } catch (t: Throwable) {
             // SecurityException here = READ_LOGS granted but the usage-stats appop is not.
             Log.w(TAG, "crash events read failed: ${t.message}")
+            lastReadError = (t.message ?: t.javaClass.simpleName).take(200)
             return null
         }
+        lastReadError = ""
         return arr
     }
 

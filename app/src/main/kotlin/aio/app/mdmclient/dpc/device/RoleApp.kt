@@ -72,10 +72,19 @@ object RoleApp {
     private var cachedPattern = ""
     private var cachedAt = 0L
 
+    /**
+     * Where the pattern lives: device-protected storage, whatever context the caller holds
+     * (0.19.19). The config code saves through the agent's device-protected context and the
+     * check-in read through the service's normal one: two different files, so no Standard
+     * device ever sent host_app (17 Dec 2026, 0 of 416 on prod).
+     */
+    private fun prefs(ctx: Context) =
+        ctx.createDeviceProtectedStorageContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
     /** Stores the server's host_app_pattern ("" = the role names no app: stop reporting). */
     fun savePattern(ctx: Context, pattern: String) {
         val p = pattern.trim()
-        val sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val sp = prefs(ctx)
         if (p == sp.getString(KEY_PATTERN, "")) return
         sp.edit().putString(KEY_PATTERN, p).apply()
         synchronized(this) { cachedAt = 0 }
@@ -85,7 +94,7 @@ object RoleApp {
     /** The host_app report, or null when no app is named or none of it is installed. */
     @Synchronized
     fun report(ctx: Context): JSONObject? {
-        val pattern = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_PATTERN, "")!!
+        val pattern = prefs(ctx).getString(KEY_PATTERN, "")!!
         if (pattern.isEmpty()) return null
         val now = SystemClock.elapsedRealtime()
         if (pattern == cachedPattern && cachedAt != 0L && now - cachedAt < REFRESH_MS) return cached

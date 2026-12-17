@@ -172,6 +172,8 @@ object Telemetry {
             runCatching { aio.app.mdmclient.dpc.device.RoleApp.report(ctx) }.getOrNull()?.let { put("host_app", it) }
             attachNetwork(ctx, this)
             CrashEvents.recent(ctx)?.let { put("crash_events", it) }
+            // Say so when the crash log can't be read (0.19.19), rather than send nothing.
+            CrashEvents.lastReadError.takeIf { it.isNotEmpty() }?.let { put("crash_events_error", it) }
             attachLocation(ctx, this)
             attachSecurityPosture(ctx, this)
             runCatching { aio.app.mdmclient.dpc.device.CustomerDisplay.attach(ctx, this) }

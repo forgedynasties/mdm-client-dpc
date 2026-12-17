@@ -128,6 +128,7 @@ class MdmService : LifecycleService(), WsClient.Listener, Acker {
         if (deviceOwner.isDeviceOwner) executor.applyConfig(JSONObject())
         startLockGuard()
         watchAppChanges()
+        watchCrashes()
 
         maybeStart()
     }
@@ -467,6 +468,33 @@ class MdmService : LifecycleService(), WsClient.Listener, Acker {
         }
     }
 
+    // A crash reaches the server within a minute (0.19.19, the crash alerts): Android announces
+    // each DropBox entry; one of the crash tags triggers an HTTP check-in now, at most once a
+    // minute, instead of waiting for the next 15-minute one.
+    @Volatile private var lastCrashCheckinAt = 0L
+    private val crashReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            val tag = i.getStringExtra(android.os.DropBoxManager.EXTRA_TAG)
+            if (!aio.app.mdmclient.dpc.device.CrashEvents.isCrashTag(tag)) return
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastCrashCheckinAt < 60_000L) return
+            lastCrashCheckinAt = now
+            Log.i(TAG, "crash recorded ($tag): checking in now")
+            lifecycleScope.launch(Dispatchers.IO) {
+                delay(3_000L) // let Android finish writing the entry
+                runCatching { doCheckin() }.onFailure { Log.w(TAG, "crash check-in: ${it.message}") }
+            }
+        }
+    }
+
+    private fun watchCrashes() {
+        runCatching {
+            val f = IntentFilter(android.os.DropBoxManager.ACTION_DROPBOX_ENTRY_ADDED)
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(crashReceiver, f, Context.RECEIVER_EXPORTED)
+            else registerReceiver(crashReceiver, f)
+        }.onFailure { Log.w(TAG, "crash receiver: ${it.message}") }
+    }
+
     private fun watchAppChanges() {
         runCatching {
             registerReceiver(appsReceiver, IntentFilter().apply {
@@ -625,6 +653,13 @@ class MdmService : LifecycleService(), WsClient.Listener, Acker {
         Notices.refreshStatus(this@MdmService)
         lastCheckinOk = resp != null
         if (resp == null) return
+        // The crashes in this check-in are stored: later reads start after the newest (0.19.19).
+        runCatching {
+            val ce = payload.optJSONObject("extra")?.optJSONArray("crash_events")
+            var newest = 0L
+            if (ce != null) for (i in 0 until ce.length()) newest = maxOf(newest, ce.optJSONObject(i)?.optLong("time_ms") ?: 0L)
+            aio.app.mdmclient.dpc.device.CrashEvents.markSent(this@MdmService, newest)
+        }
         flushOfflineQueue()
         // The server replaced latest_extra with this snapshot: it is the new delta baseline.
         delta.remember(payload)
@@ -854,6 +889,7 @@ class MdmService : LifecycleService(), WsClient.Listener, Acker {
         netCallback = null
         aio.app.mdmclient.dpc.device.CustomerDisplay.unwatch(this)
         runCatching { unregisterReceiver(appsReceiver) }
+        runCatching { unregisterReceiver(crashReceiver) }
         AgentStatus.wsConnected = false
         reconnectJob?.cancel()
         watchdogJob?.cancel()
