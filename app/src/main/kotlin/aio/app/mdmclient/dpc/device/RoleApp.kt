@@ -119,6 +119,11 @@ object RoleApp {
         if (pkgs.isEmpty()) return null
         val usage = usageAccess(ctx)
         if (usage) readEvents(ctx)
+        // Android's per-app totals (0.19.20, 17 Dec 2026): on some boxes (HK1 menu boards) the usage
+        // event log stops at boot while the totals keep counting, so "running" can't be read from
+        // events. The last time each app was in front still can: the server compares it with a
+        // crash's time (came back after it, or not).
+        val lastUsed = if (usage) lastUsedByPackage(ctx, pkgs.map { it.packageName }) else emptyMap()
 
         val variants = JSONArray()
         var active: JSONObject? = null
@@ -129,6 +134,7 @@ object RoleApp {
             v.put("version_name", pi.versionName ?: "")
             v.put("version_code", pi.longVersionCode) // API 28, the minSdk
             val st = if (usage) states[pi.packageName] else null
+            lastUsed[pi.packageName]?.let { v.put("last_used_ms", it) }
             var running = false
             var fg = false
             if (st != null) {
@@ -139,7 +145,8 @@ object RoleApp {
             }
             variants.put(v)
             // The variant in use: the one in front, then a running one, then the one used last.
-            val rank = (if (fg) 2L shl 60 else 0L) + (if (running) 1L shl 60 else 0L) + (st?.lastEventAt ?: 0L)
+            val rank = (if (fg) 2L shl 60 else 0L) + (if (running) 1L shl 60 else 0L) +
+                maxOf(st?.lastEventAt ?: 0L, lastUsed[pi.packageName] ?: 0L)
             if (rank > activeRank) {
                 activeRank = rank
                 active = v
@@ -152,11 +159,34 @@ object RoleApp {
             put("version_name", a.optString("version_name"))
             put("version_code", a.optLong("version_code"))
             if (a.has("running")) put("running", a.getBoolean("running"))
+            // Why there is no running flag (0.19.20): no usage access, or no usage events for it.
+            else put("running_why", if (!usage) "no_usage_access" else "no_events")
+            // Each variant's last time in front (epoch ms), whatever the event log holds.
+            if (lastUsed.isNotEmpty()) put("last_used", JSONObject().apply { lastUsed.forEach { (k, t) -> put(k, t) } })
             // Variants only when the one in use has a known state: without it the dashboard's
             // card would draw it as stopped.
             if (a.has("running")) put("variants", variants)
         }
     }
+
+    /**
+     * The last time each of pkgs was in front (epoch ms): the larger of lastTimeUsed and
+     * lastTimeVisible (Android 10+) over the last [HISTORY_MS]. Totals, not events: they keep
+     * counting where the event log doesn't.
+     */
+    private fun lastUsedByPackage(ctx: Context, pkgs: List<String>): Map<String, Long> = runCatching {
+        val usm = ctx.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return emptyMap()
+        val end = System.currentTimeMillis()
+        val all = usm.queryAndAggregateUsageStats(end - HISTORY_MS, end) ?: return emptyMap()
+        val out = HashMap<String, Long>()
+        for (p in pkgs) {
+            val u = all[p] ?: continue
+            var t = u.lastTimeUsed
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) t = maxOf(t, u.lastTimeVisible)
+            if (t > 0) out[p] = t
+        }
+        out
+    }.onFailure { Log.w(TAG, "usage totals: ${it.message}") }.getOrDefault(emptyMap())
 
     /** Folds the usage events since the last read into [states]. */
     private fun readEvents(ctx: Context) {
