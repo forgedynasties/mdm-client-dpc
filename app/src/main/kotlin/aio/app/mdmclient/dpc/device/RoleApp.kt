@@ -49,6 +49,11 @@ object RoleApp {
     // the box sat unplugged. Anything stamped later than now is ignored.
     private const val QUERY_AHEAD_MS = 5L * 365 * 24 * 60 * 60 * 1000
     private const val FUTURE_SLACK_MS = 60_000L
+    // "Didn't open after a restart" (0.19.22, 17 Dec 2026; the user: alert when a board restarts and
+    // its menu never opens): after this long up, with usage events readable since boot and none
+    // for the role app (any variant), it reports running false. Only while the whole boot fits the
+    // event history (HISTORY_MS): an app on screen since before that has no event to show for it.
+    private const val BOOT_GRACE_MS = 5 * 60_000L
     private const val MAX_VARIANTS = 8
     private const val SCREEN_OFF_SLACK_MS = 3_000L
 
@@ -75,6 +80,7 @@ object RoleApp {
     private val states = HashMap<String, PkgState>()
     private var screenOff = false
     private var readUntil = 0L // wall clock the event stream has been read to
+    private var lastAnyEventAt = 0L // newest usage event of any app, to tell the stream works since boot
     private var cached: JSONObject? = null
     private var cachedPattern = ""
     private var cachedAt = 0L
@@ -160,12 +166,23 @@ object RoleApp {
             }
         }
         val a = active ?: return null
+        // No event for any variant since this boot, though the stream shows others since then.
+        val now = System.currentTimeMillis()
+        val up = SystemClock.elapsedRealtime()
+        val bootAt = now - up
+        val notOpened = usage && !a.has("running") && up in BOOT_GRACE_MS until HISTORY_MS &&
+            lastAnyEventAt >= bootAt && pkgs.none { (states[it.packageName]?.lastEventAt ?: 0L) >= bootAt }
         return JSONObject().apply {
             put("pattern", pattern)
             put("package", a.getString("package"))
             put("version_name", a.optString("version_name"))
             put("version_code", a.optLong("version_code"))
             if (a.has("running")) put("running", a.getBoolean("running"))
+            else if (notOpened) {
+                put("running", false)
+                put("running_why", "not_opened_since_restart")
+                put("up_since_ms", bootAt)
+            }
             // Why there is no running flag (0.19.20): no usage access, or no usage events for it.
             else put("running_why", if (!usage) "no_usage_access" else "no_events")
             // Each variant's last time in front (epoch ms), whatever the event log holds.
@@ -215,6 +232,7 @@ object RoleApp {
             list.add(Ev(raw.eventType, raw.packageName, raw.className, raw.timeStamp))
         }
         list.sortBy { it.ts }
+        list.lastOrNull()?.let { lastAnyEventAt = maxOf(lastAnyEventAt, it.ts) }
         for (e in list) {
             when (e.type) {
                 SCREEN_NON_INTERACTIVE -> {
