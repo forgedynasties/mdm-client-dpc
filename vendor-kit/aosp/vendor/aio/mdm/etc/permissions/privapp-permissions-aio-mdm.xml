@@ -28,5 +28,7 @@
         <permission name="android.permission.READ_DROPBOX_DATA"/>
         <permission name="android.permission.LOCAL_MAC_ADDRESS"/>
         <permission name="android.permission.INTERACT_ACROSS_USERS"/>
+        <!-- clear one app's cache (Clear cache on the device page; requested once kits carry it) -->
+        <permission name="android.permission.DELETE_CACHE_FILES"/>
     </privapp-permissions>
 </permissions>

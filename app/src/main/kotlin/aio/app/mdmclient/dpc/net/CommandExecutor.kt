@@ -63,6 +63,7 @@ class CommandExecutor(
             "install_apk" -> installApk(id, frame, payload)
             "app_update" -> selfUpdate(id, frame, payload)
             "uninstall" -> uninstall(id, payload)
+            "app_data_clear" -> appDataClear(id, payload)
             "reboot" -> reboot(id)
             "wipe" -> wipe(id)
             "unenroll" -> unenroll(id)
@@ -255,6 +256,23 @@ class CommandExecutor(
                     }
                 },
             ) { status, output -> acker.ackCommand(id, status, output = output) }
+        }
+    }
+
+    /** Clear an app's data (the device page's Clear app data, 0.19.18); the lock comes back after. */
+    private fun appDataClear(id: String, payload: JSONObject) {
+        val pkg = payload.optString("package")
+        if (pkg.isBlank()) {
+            acker.ackCommand(id, "failed", output = "missing package")
+            return
+        }
+        scope.launch(Dispatchers.IO) {
+            val err = AppData.clearData(ctx, deviceOwner.admin, pkg)
+            if (err == null) {
+                acker.ackCommand(id, "completed", output = "cleared $pkg's data", pkg = pkg)
+                // The cleared app was stopped; if it is the locked app, open it again.
+                try { reassertLock() } catch (_: Exception) {}
+            } else acker.ackCommand(id, "failed", output = err, pkg = pkg)
         }
     }
 

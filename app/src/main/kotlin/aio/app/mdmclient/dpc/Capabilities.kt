@@ -74,7 +74,11 @@ object Capabilities {
     private fun adbApprove(ctx: Context): List<String> =
         if (Grants.accessibilityEnabled(ctx)) listOf("adb_approve") else emptyList()
 
-    fun supported(ctx: Context): List<String> = base + bluetooth(ctx) + adbApprove(ctx) + upgraded(ctx).filterValues { it }.keys
+    // Clear an app's data (0.19.18): Device Owner on Android 9+.
+    private fun appData(ctx: Context): List<String> =
+        if (aio.app.mdmclient.dpc.net.AppData.canClearData(ctx)) listOf("app_data_clear") else emptyList()
+
+    fun supported(ctx: Context): List<String> = base + bluetooth(ctx) + adbApprove(ctx) + appData(ctx) + upgraded(ctx).filterValues { it }.keys
 
     fun degraded(ctx: Context): List<String> = upgraded(ctx).filterValues { !it }.keys.toList()
 
