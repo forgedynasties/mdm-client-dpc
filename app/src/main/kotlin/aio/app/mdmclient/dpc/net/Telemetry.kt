@@ -233,7 +233,25 @@ object Telemetry {
      * ip_address / wifi / wifi_rssi, the keys the firmware client reports. The SSID reads as
      * "<unknown ssid>" unless location is granted; that is reported as null, not as a name.
      */
+    // The factory Wi-Fi MAC (0.19.24, 18 Dec 2026, user: "permanent mac" on the device's Network and
+    // About): apps only get a random or dummy one, but a device owner may ask Android for the real
+    // one (DevicePolicyManager.getWifiMacAddress). It never changes, so it is read until found.
+    @Volatile private var wifiMac: String? = null
+
+    private fun factoryWifiMac(ctx: Context): String? {
+        wifiMac?.let { return it }
+        val m = runCatching {
+            val dpm = ctx.getSystemService(Context.DEVICE_POLICY_SERVICE) as android.app.admin.DevicePolicyManager
+            dpm.getWifiMacAddress(android.content.ComponentName(ctx, aio.app.mdmclient.dpc.MdmDeviceAdminReceiver::class.java))
+        }.getOrNull()?.trim()?.lowercase()
+        // null when Wi-Fi was never on, 02:00:00:00:00:00 when not allowed: neither is a MAC
+        if (m.isNullOrEmpty() || m == "02:00:00:00:00:00") return null
+        wifiMac = m
+        return m
+    }
+
     private fun attachNetwork(ctx: Context, extra: JSONObject) {
+        factoryWifiMac(ctx)?.let { extra.put("wifi_mac", it) }
         runCatching {
             val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
             val net = cm.activeNetwork
